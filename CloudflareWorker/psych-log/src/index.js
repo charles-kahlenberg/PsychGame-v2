@@ -167,7 +167,15 @@ export default {
       }
 
       if (url.pathname === "/log/batch") {
+        // The game resends a batch until it gets a reply, so one that was saved
+        // but whose reply was lost comes back with the same id: skip it. The id
+        // is written in the same atomic batch as the rows.
+        const batchId = typeof body.batchId === "string" && body.batchId ? body.batchId : null;
+        if (batchId && (await env.DB.prepare(`SELECT 1 FROM log_batches WHERE batch_id = ?`).bind(batchId).first())) {
+          return jsonResponse({ ok: true, duplicate: true });
+        }
         const statements = buildBatchStatements(env, body);
+        if (batchId) statements.push(env.DB.prepare(`INSERT INTO log_batches (batch_id) VALUES (?)`).bind(batchId));
         if (statements.length > 0) {
           await env.DB.batch(statements);
         }

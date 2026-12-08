@@ -7,6 +7,10 @@ binding = "DB"
 database_name = "psych_log_db"
 database_id = "52402cfd-46fc-4db3-82fd-45e559dbba28"
 
+# Keeps request logs, so a failed /log/batch shows up in the dashboard.
+[observability]
+enabled = true
+
 [vars]
 # Folder (inside the Dropbox app folder) that holds the reports.
 DROPBOX_FOLDER = "/PsychGameLogs"

@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS menu_durations (
   FOREIGN KEY (session_id) REFERENCES sessions(session_id)
 );
 
+-- Ids of /log/batch payloads already saved, so a batch the game resends
+-- (its first reply was lost) isn't written twice.
+CREATE TABLE IF NOT EXISTS log_batches (
+  batch_id TEXT PRIMARY KEY
+);
+
 -- Per-session report rebuilds look rows up by session_id.
 CREATE INDEX IF NOT EXISTS idx_click_events_session ON click_events(session_id);
 CREATE INDEX IF NOT EXISTS idx_ai_responses_session ON ai_responses(session_id);

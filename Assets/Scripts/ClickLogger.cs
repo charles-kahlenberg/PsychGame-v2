@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
@@ -87,6 +88,7 @@ public class ClickLogger : MonoBehaviour
             return;
         }
 
+        LogOutbox_Init(WorkerUrl + "/log/batch");
         SceneManager.sceneLoaded += OnSceneLoaded;
         StartCoroutine(EnterInitialMenuNextFrame());
         StartCoroutine(FlushPeriodically());
@@ -124,22 +126,20 @@ public class ClickLogger : MonoBehaviour
         FlushBatch();
     }
 
-    // WebGL does not reliably call OnApplicationQuit when the player just
-    // closes the browser tab, but it does call this via the page visibility
-    // API — so this is the flush point that actually fires in practice.
-    // There's no further menu load coming after this, so flush immediately
-    // rather than caching for a load that may never happen.
-    private void OnApplicationPause(bool pauseStatus)
+    // Called by LogOutbox.jslib when the page is hidden or closing (WebGL
+    // never calls OnApplicationPause or OnApplicationQuit for that), so the
+    // current screen's time and anything unsent leave with its beacon. The
+    // visit is split rather than ended: a hidden tab can come back.
+    private void FlushForPageHide()
     {
-        if (pauseStatus)
+        string menu = _currentMenuName;
+        ExitMenu();
+        if (menu != null)
         {
-            ExitMenu();
-            FlushBatch();
+            _currentMenuName = menu;
+            _menuEnteredAt = DateTime.UtcNow;
         }
-        else
-        {
-            EnterMenu(ScreenSceneName(SceneManager.GetActiveScene()));
-        }
+        FlushBatch();
     }
 
     private IEnumerator BootstrapUsernamePrompt()
@@ -400,8 +400,10 @@ public class ClickLogger : MonoBehaviour
             return;
         }
 
+        string batchId = Guid.NewGuid().ToString();
         var batch = new LogBatchPayload
         {
+            batchId = batchId,
             clicks = _pendingClicks.ToArray(),
             aiResponses = _pendingAiResponses.ToArray(),
             userResponses = _pendingUserResponses.ToArray(),
@@ -409,7 +411,9 @@ public class ClickLogger : MonoBehaviour
             menuDurations = _pendingMenuDurations.ToArray(),
         };
 
-        StartCoroutine(PostJson("/log/batch", JsonUtility.ToJson(batch)));
+        string json = JsonUtility.ToJson(batch);
+        LogOutbox_Add(batchId, json);
+        StartCoroutine(PostBatch(batchId, json));
 
         _pendingClicks.Clear();
         _pendingAiResponses.Clear();
@@ -418,8 +422,35 @@ public class ClickLogger : MonoBehaviour
         _pendingMenuDurations.Clear();
     }
 
-    private IEnumerator PostJson(string path, string json) =>
-        Worker.Post(WorkerUrl + path, json, _ => { }, timeoutSeconds: 10);
+    // Resent until the worker answers: a single try lost whole batches (a
+    // response, its screen time and clicks) to a dropped request in the fall
+    // 2026 study. The worker skips a batchId it already saved, so a resend
+    // after a lost reply doesn't double the rows. Until then the page holds a
+    // copy (LogOutbox.jslib) to beacon if it closes first.
+    private IEnumerator PostBatch(string batchId, string json)
+    {
+        for (float wait = 2f; ; wait = Mathf.Min(wait * 2f, 30f))
+        {
+            bool ok = false;
+            yield return Worker.Post(WorkerUrl + "/log/batch", json, r => ok = r != null, timeoutSeconds: 30);
+            if (ok)
+            {
+                LogOutbox_Ack(batchId);
+                yield break;
+            }
+            yield return new WaitForSecondsRealtime(wait);
+        }
+    }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [DllImport("__Internal")] private static extern void LogOutbox_Init(string url);
+    [DllImport("__Internal")] private static extern void LogOutbox_Add(string batchId, string json);
+    [DllImport("__Internal")] private static extern void LogOutbox_Ack(string batchId);
+#else
+    private static void LogOutbox_Init(string url) { }
+    private static void LogOutbox_Add(string batchId, string json) { }
+    private static void LogOutbox_Ack(string batchId) { }
+#endif
 
     [Serializable]
     private class SessionStartPayload
@@ -482,6 +513,7 @@ public class ClickLogger : MonoBehaviour
     [Serializable]
     private class LogBatchPayload
     {
+        public string batchId;
         public ClickLogPayload[] clicks;
         public AiResponsePayload[] aiResponses;
         public UserResponsePayload[] userResponses;
