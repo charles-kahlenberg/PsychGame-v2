@@ -1,0 +1,6 @@
+name = "psych-rules"
+main = "src/index.js"
+compatibility_date = "2024-09-01"
+
+# Set the OpenAI key as a secret, not here — never commit real values:
+#   wrangler secret put OPENAI_API_KEY

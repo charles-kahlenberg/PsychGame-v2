@@ -23,8 +23,12 @@ public class RulesManager : MonoBehaviour
     private bool skipTyping = false;
 
 
-    [Header("AI Settings")]
-    public string openAIKey = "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";
+    [Header("Cloudflare Worker")]
+    [Tooltip("Worker that generates Brainy's greeting, e.g. https://psych-rules.charliekahlenberg.workers.dev")]
+    public string rulesWorkerUrl = "https://psych-rules.charliekahlenberg.workers.dev";
+
+    [Tooltip("Request timeout in seconds")]
+    public int timeoutSeconds = 10;
 
     private List<string> rulesSections = new List<string>
     {
@@ -80,45 +84,35 @@ public class RulesManager : MonoBehaviour
 
     IEnumerator RequestAIIntro()
     {
-
-        string prompt =
-            "Introduce yourself as Brainy, the friendly psychology helper trapped in a jar. " +
-            "Speak in first person, like 'Hi! I知 Brainy�'. Be cheerful and helpful, and say that you値l guide the player in this psychology game.";
-
+        // The prompt lives in the worker (CloudflareWorker/psych-rules) so the OpenAI key stays server-side.
         string finalText = "Hi! I知 Brainy. I値l guide you in this psychology game!";
 
-        var requestData = new
+        if (!string.IsNullOrWhiteSpace(rulesWorkerUrl))
         {
-            model = "gpt-5",
-            messages = new[]
+            using (UnityWebRequest request = new UnityWebRequest(rulesWorkerUrl, "POST"))
             {
-                new { role = "user", content = prompt }
-            },
-            max_completion_tokens = 100
-        };
+                byte[] bodyRaw = System.Text.Encoding.UTF8.GetBytes("{}");
+                request.uploadHandler = new UploadHandlerRaw(bodyRaw);
+                request.downloadHandler = new DownloadHandlerBuffer();
+                request.SetRequestHeader("Content-Type", "application/json");
+                request.SetRequestHeader("Accept", "application/json");
 
+                request.timeout = timeoutSeconds;
+                yield return request.SendWebRequest();
 
-        string jsonBody = Newtonsoft.Json.JsonConvert.SerializeObject(requestData);
+                if (request.result == UnityWebRequest.Result.Success)
+                {
+                    string jsonResponse = request.downloadHandler.text;
+                    JObject result = JObject.Parse(jsonResponse);
+                    string content = result["intro"]?.ToString().Trim();
 
-        using (UnityWebRequest request = new UnityWebRequest("https://api.openai.com/v1/chat/completions", "POST"))
-        {
-            byte[] bodyRaw = System.Text.Encoding.UTF8.GetBytes(jsonBody);
-            request.uploadHandler = new UploadHandlerRaw(bodyRaw);
-            request.downloadHandler = new DownloadHandlerBuffer();
-            request.SetRequestHeader("Content-Type", "application/json");
-            request.SetRequestHeader("Authorization", "Bearer " + openAIKey);
-
-            request.timeout = 10;
-            yield return request.SendWebRequest();
-
-            if (request.result == UnityWebRequest.Result.Success)
-            {
-                string jsonResponse = request.downloadHandler.text;
-                JObject result = JObject.Parse(jsonResponse);
-                string content = result["choices"]?[0]?["message"]?["content"]?.ToString().Trim();
-
-                if (!string.IsNullOrEmpty(content))
-                    finalText = content;
+                    if (!string.IsNullOrEmpty(content))
+                        finalText = content;
+                }
+                else
+                {
+                    Debug.LogError($"[RulesManager] Worker call failed: {request.error}\n{request.downloadHandler.text}");
+                }
             }
         }
 
