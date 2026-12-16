@@ -1,0 +1,54 @@
+65 sessions, 5058 requests (all priced as Opus 5.5)
+recorded $438 | replay with no changes $451 (+2.9% model error)
+
+compact/fresh-session threshold -> cost, saving (by tokens re-read after each reset)
+ reread 0k: 90k=$1340  100k=$585  110k=$453  120k=$409  130k=$388  140k=$379  150k=$372  160k=$370  180k=$367  200k=$373  250k=$388  300k=$402  400k=$412  600k=$451
+   best 180k: -18% with 61 resets; 200k: -17% with 47 resets
+ reread 20k: 90k=$2704  100k=$2527  110k=$1567  120k=$654  130k=$501  140k=$448  150k=$421  160k=$406  180k=$394  200k=$391  250k=$395  300k=$406  400k=$415  600k=$451
+   best 200k: -13% with 54 resets; 200k: -13% with 54 resets
+ reread 60k: 90k=$3160  100k=$3160  110k=$3160  120k=$3160  130k=$3160  140k=$2934  150k=$1795  160k=$738  180k=$495  200k=$446  250k=$420  300k=$417  400k=$423  600k=$451
+   best 300k: -7% with 16 resets; 200k: -1% with 80 resets
+
+never letting the cache go cold: -15.8%
+output tokens x0.75 (all thinking removed is ~x0.55): -4.9%
+output tokens x0.55 (all thinking removed is ~x0.55): -8.9%
+
+hard floor, same work, history free: $270 (-40%)
+parts of floor: output $89, new content $112, startup context $70
+
+model by month: {'2026-09': {'claude-sonnet-5': 555, 'claude-opus-5-5': 753}, '2026-10': {'claude-opus-5-5': 2916}, '2026-11': {'claude-opus-5-5': 583}, '2026-12': {'claude-opus-5-5': 166, 'claude-sonnet-5-5': 85}}
+recorded compactions: 3 [(603020, 15119, 'manual'), (588076, 13918, 'manual'), (210089, 17197, 'auto')]
+
+--- combined policies (reread 20k after each reset) ---
+startup context 10k smaller                                $  432  -4%
+startup context 37k smaller (bare safe-mode level)         $  388  -14%
+fresh session when returning after >1h idle                $  391  -13%
+cap 200k                                                   $  391  -13%
+cap 200k + idle reset                                      $  377  -16%
+cap 200k + idle reset + 10k trim                           $  360  -20%
+cap 200k + idle reset + 10k trim + Sonnet 5.5              $  180  -60%
+   same minus Sonnet, if re-reading is 0k                  $  343  -24%
+   same minus Sonnet, if re-reading is 60k                 $  410  -9%
+fine sweep 130k-315k in 5k steps: best cap 250k idle_reset=True -16.4%
+requests with tool calls: 4309, with exactly one call: 80%, browser/desktop-check requests: 553 of 5058
+
+orientation before first edit (59 sessions): p25 16k, median 28k, p75 47k
+  reread=median: 150k --0%  180k -11%  200k -14%  250k -15%  300k -15%  400k -14%  best 250k
+  reread=p75: 150k --41%  180k -2%  200k -8%  250k -11%  300k -13%  400k -12%  best 300k
+cost carried by tool results: {'browser/desktop': '$28', 'Bash': '$26', 'Read': '$21', 'other': '$4', 'Grep': '$1'} | trimming every result to 2k tokens saves at most $20 (5%)
+batching: at most 406 of 5058 requests removable, saving at most $13 (3%)
+
+Sonnet main, average session $3.47 without advisor
+  early calls (10% into session)                1 call(s) +$0.54 = 13% of spend  2 call(s) +$1.08 = 24% of spend
+  late calls (end of session)                   1 call(s) +$0.96 = 22% of spend  2 call(s) +$1.92 = 36% of spend
+  one mid + one end (as instructed by default)  1 call(s) +$0.78 = 18% of spend  2 call(s) +$1.74 = 33% of spend
+
+--- headline, reread = measured median 28k ---
+fresh session after >1h idle                               $  394  -13%
+compact at 250k only                                       $  399  -11%
+compact 250k + idle fresh                                  $  382  -15%
+compact 250k + idle fresh + 10k smaller startup            $  363  -19%
+same, on Sonnet 5.5                                        $  182  -60%
+
+sessions with a check: 39 of 65; check events: {'Read': 173, 'Bash': 118, 'browser/desktop': 672, 'PowerShell': 6}
+reads+output from the first check to session end: $204 of $294 reads+output = 69%, i.e. 47% of all spend
